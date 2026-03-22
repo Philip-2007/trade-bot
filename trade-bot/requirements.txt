@@ -5,5 +5,4 @@ plotly
 yfinance
 openpyxl
 python-dotenv
-websockets
-MetaTrader5
+websockets

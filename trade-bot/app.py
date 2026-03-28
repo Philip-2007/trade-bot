@@ -208,7 +208,7 @@ elif app_mode == "📈 MAE/MFE Analysis":
                     elif avg_efficiency > 70:
                         st.success("✅ Great efficiency! You're letting winners run.")
                     
-                    if avg_mfe / avg_mae < 1.5:
+                    if avg_mae > 0 and avg_mfe / avg_mae < 1.5:
                         st.warning("⚠️ Your reward-to-risk ratio is below 1.5. Consider widening your profit targets.")
                 else:
                     st.error("No data could be fetched. Try selecting fewer trades or check internet connection.")
@@ -477,8 +477,8 @@ elif app_mode == "📧 Alerts":
             daily_pnl = today_trades['P&L'].sum()
             st.info(f"Today's P&L: ${daily_pnl:.2f}")
             
-            if daily_pnl > threshold and alert_type == "Daily P&L exceeds threshold":
-                st.warning(f"🚨 ALERT: Daily P&L (${daily_pnl:.2f}) exceeds ${threshold}!")
+            if abs(daily_pnl) > threshold and alert_type == "Daily P&L exceeds threshold":
+                st.warning(f"🚨 ALERT: Daily P&L (${daily_pnl:.2f}) exceeds threshold of ${threshold}!")
         else:
             st.info("No trades today")
 
@@ -535,7 +535,7 @@ elif app_mode == "⏪ Backtesting":
                     if df.empty:
                         st.error("No data found for this symbol")
                     else:
-                        # Simple SMA crossover strategy
+                        # Calculate strategy signals
                         if strategy == "Simple Moving Average Crossover":
                             df['SMA_Fast'] = df['Close'].rolling(window=fast_ma).mean()
                             df['SMA_Slow'] = df['Close'].rolling(window=slow_ma).mean()
@@ -543,6 +543,35 @@ elif app_mode == "⏪ Backtesting":
                             df.loc[df['SMA_Fast'] > df['SMA_Slow'], 'Signal'] = 1
                             df.loc[df['SMA_Fast'] <= df['SMA_Slow'], 'Signal'] = -1
                             df['Position'] = df['Signal'].shift(1)
+
+                        elif strategy == "RSI Oversold/Overbought":
+                            delta = df['Close'].diff()
+                            gain = delta.where(delta > 0, 0.0)
+                            loss = -delta.where(delta < 0, 0.0)
+                            avg_gain = gain.rolling(window=rsi_period).mean()
+                            avg_loss = loss.rolling(window=rsi_period).mean()
+                            rs = avg_gain / avg_loss.replace(0, np.nan)
+                            df['RSI'] = 100 - (100 / (1 + rs))
+                            df['Signal'] = 0
+                            df.loc[df['RSI'] < oversold, 'Signal'] = 1
+                            df.loc[df['RSI'] > overbought, 'Signal'] = -1
+                            df['Signal'] = df['Signal'].replace(0, np.nan).ffill().fillna(0)
+                            df['Position'] = df['Signal'].shift(1)
+
+                        elif strategy == "Bollinger Band Breakout":
+                            df['BB_Mid'] = df['Close'].rolling(window=bb_period).mean()
+                            df['BB_Std'] = df['Close'].rolling(window=bb_period).std()
+                            df['BB_Upper'] = df['BB_Mid'] + bb_std * df['BB_Std']
+                            df['BB_Lower'] = df['BB_Mid'] - bb_std * df['BB_Std']
+                            df['Signal'] = 0
+                            df.loc[df['Close'] > df['BB_Upper'], 'Signal'] = 1
+                            df.loc[df['Close'] < df['BB_Lower'], 'Signal'] = -1
+                            df['Signal'] = df['Signal'].replace(0, np.nan).ffill().fillna(0)
+                            df['Position'] = df['Signal'].shift(1)
+
+                        else:
+                            st.warning("Custom strategy not yet implemented. Using buy-and-hold as default.")
+                            df['Position'] = 1
                         
                         # Calculate returns
                         df['Returns'] = df['Close'].pct_change()
